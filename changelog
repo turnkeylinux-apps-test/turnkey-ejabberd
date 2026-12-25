@@ -1,3 +1,32 @@
+turnkey-ejabberd2607-beta-19.1.1 (1) turnkey; urgency=low
+
+  * Rewritten on TurnKey Core 19.1.1 (Debian 13): the previous version is from
+    2013. 'beta': personal build, not an official release.
+
+  * ejabberd 26.07 from the Debian 13 backports. Only ejabberd and its Erlang
+    libraries are taken from there.
+
+  * Accounts, contacts and message history in MariaDB.
+
+  * Invitations with a web page (mod_invites). Registration is closed to
+    everybody else: it was open in the previous version.
+
+  * Administration on port 5443 only. Port 443 has what the clients need: file
+    upload, invitations, WebSocket and BOSH.
+
+  * STUN and TURN server for calls included.
+
+  * ejabberd uses the TurnKey certificate and follows its renewals.
+
+  * New database password and Erlang cookie at first boot. The Erlang ports
+    answer to this machine only.
+
+  * Removed Speeqe, the web chat: abandoned and written for Python 2.
+
+  * Added tests/v19.sh.
+
+ -- Daniele Lolli (UncleDan) <github@uncledan.it>  Fri, 25 Dec 2026 22:40:00 +0100
+
 turnkey-ejabberd-13.0 (1) turnkey; urgency=low
 
   * eJabberd:

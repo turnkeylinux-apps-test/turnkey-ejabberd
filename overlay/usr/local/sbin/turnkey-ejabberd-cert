@@ -1,0 +1,26 @@
+#!/bin/bash -e
+# copy the TurnKey certificate where ejabberd can read it, and load it.
+# Run by turnkey-ejabberd-cert.path when the certificate changes, for example
+# when Let's Encrypt renews it.
+
+SRC=/etc/ssl/private
+DST=/etc/ejabberd/ejabberd.pem
+
+umask 077
+TMP=$(mktemp /etc/ejabberd/.cert.XXXXXX)
+trap 'rm -f "$TMP"' EXIT
+pem() { sed -n "/^-----BEGIN $1-----/,/^-----END $1-----/p" "$2"; }
+
+pem 'CERTIFICATE' "$SRC/cert.pem" >"$TMP"
+pem '.*PRIVATE KEY' "$SRC/cert.key" >>"$TMP"
+openssl x509 -in "$TMP" -noout
+# certificate and key must belong together: a renewal writes them one by one
+[ "$(openssl x509 -in "$TMP" -noout -pubkey)" = "$(openssl pkey -in "$TMP" -pubout)" ]
+
+cmp -s "$TMP" "$DST" && exit 0
+chown root:ejabberd "$TMP"
+chmod 640 "$TMP"
+mv "$TMP" "$DST"
+if systemctl --quiet is-active ejabberd.service; then
+    ejabberdctl reload_config
+fi

@@ -1,84 +1,98 @@
-ejabberd - XMPP and Web Chat
-============================
+ejabberd - XMPP chat server
+===========================
 
-An instant messaging server that combines `ejabberd`_ with `Speeqe`_ to
-create a live chat server that supports strong encryption and works with
-any web browser or dedicated XMPP client (e.g., Pidgin). ejabberd is a
-powerful XMPP server that supports clustering, live upgrades, shared
-roster groups and provides support for virtual hosts.
+`ejabberd`_ is an XMPP (Jabber) server: private chat for companies, schools and
+associations, with any XMPP app, for example `Gajim`_ on computers and
+`Conversations`_ on Android.
 
-This appliance includes all the standard features in `TurnKey Core`_,
-and on top of that:
+This is an unofficial **test build**. Do not use it in production.
 
-- ejabberd (chat server) configurations:
-   
-   - Installed from package management.
-   - Includes custom ejabberd-config script to change domain and set
-     admin password (configured on first boot).
-   - Enabled in-band user registration (usability, convenience).
-   - Enabled legacy SSL connection method (still required by some
-     clients).
-   - Set erlang node: ejabberd@localhost (workaround mnesia hostname
-     changes).
-   - Binded admin console to port 12322 - uses SSL.
+This appliance includes all the standard features in `TurnKey Core`_, and on
+top of that:
 
-- Speeqe (web chat application) configurations:
-   
-   - Installed from upstream source code to /var/www/django/speeqeweb
-   - Installed and configured to provide web chat interface.
-   - Configured ejabberd with anonymous access for speeqe to connect.
-   - Created ejabberd robot XMPP user for speeqe to list active rooms.
-   - Includes local JQuery library (internal deployment).
+- ejabberd configurations:
 
-- SSL support out of the box.
-- Postfix MTA (bound to localhost) to allow sending of email from
-  speeqe.
-- Webmin modules for configuring Apache2 and Postfix.
+   - Version 26.07, installed from the Debian backports.
 
-- Includes custom ejabberd-config script to change domain,
-  administrative password and regenerate related secrets::
+     **Security note**: packages from the backports **ARE NOT** updated
+     automatically. To update::
 
-    /usr/lib/inithooks/bin/ejabberd.sh XMPP_DOMAIN ADMIN_PASS
-    # ejabberd admin interface user will be: admin@XMPP_DOMAIN
+        apt update && apt install ejabberd
 
-- XMPP DNS records example::
+   - Accounts, contacts and messages are stored in MariaDB.
+   - Message history on the server, file upload (100 MB), group chats, push
+     notifications, STUN/TURN server for calls.
+   - Encrypted connections only.
+   - No public registration: accounts are created by the administrator or with
+     an invitation.
+   - The configuration is in /etc/ejabberd/ejabberd.yml.
 
-    _jabber._tcp.example.com.      0 5269 example.com.    SRV
-    _xmpp-client._tcp.example.com. 0 5222 example.com.    SRV
-    _xmpp-server._tcp.example.com. 0 5269 example.com.    SRV
+- SSL support out of the box: ejabberd uses the certificate of the appliance.
+- Postfix MTA (bound to localhost) to allow sending of email.
+- Webmin modules for configuring MySQL and Postfix.
 
-- Example hosts file when testing in demo mode::
+Users
+-----
 
-    /etc/hosts : appliance_ip example.com
+From the administration page, https://example.com:5443/admin/, or from the
+command line::
 
-- Recommended XMPP chat clients:
-   
-   - `Gajim`_ - a full featured and easy to use Jabber client
-   - `Pidgin`_ - the universal chat client
-      
-      - Add XMPP account
-         
-         - username: newuser
-         - domain: example.com
-         - resource: Pidgin
-         - password: \*\*\*\*\*\*\*
-         - [v] create this account on server
+    ejabberdctl register anna example.com PASSWORD
+    ejabberdctl generate_invite example.com
+    ejabberdctl generate_invite_with_username anna example.com
 
+An invitation is a link: whoever opens it is guided to install an app and to
+create the account.
+
+To let every user find all the others in the contact list::
+
+    ejabberdctl srg_create all example.com Everybody "All the users" all
+    ejabberdctl srg_user_add @all@ example.com all example.com
+
+Network
+-------
+
+The domain must point to the appliance, and the certificate must be valid for
+it: the first one is self-signed and the apps complain about it or refuse it.
+Use Confconsole to get one from Let's Encrypt.
+
+=================  =====================================================
+Port               Use
+=================  =====================================================
+5222, 5223 TCP     clients
+443 TCP            file upload and invitations
+5269 TCP           other XMPP servers. Keep it closed for an internal chat
+3478 TCP and UDP   calls (STUN and TURN)
+50000-50100 UDP    calls (TURN), see turn_ipv4_address in ejabberd.yml
+5443 TCP           administration. Do not open it to the Internet
+=================  =====================================================
+
+A normal web reverse proxy can only handle port 443: 5222 needs to reach the
+appliance directly.
+
+If the addresses are user\@example.com but the server has another name, add these
+DNS records::
+
+    _xmpp-client._tcp.example.com.  SRV 0 5 5222 chat.example.com.
+    _xmpps-client._tcp.example.com. SRV 0 5 5223 chat.example.com.
+    _xmpp-server._tcp.example.com.  SRV 0 5 5269 chat.example.com.
+
+Privacy
+-------
+
+Messages stay on the server until they are deleted. To delete the ones older
+than a year::
+
+    ejabberdctl delete_old_mam_messages all 365
 
 Credentials *(passwords set at first boot)*
 -------------------------------------------
 
--  Webmin, Webshell, SSH: username **root**
--  ejabberd:
-   
-   - Admin interface: username **admin@example.com**
-   - Regular login: username **admin**
-   - robot user is configured with a random password and regenerated as
-     part of secrets regeneration.
+-  Webmin, SSH, MySQL: username **root**
+-  ejabberd: username **admin@example.com** (with your domain)
 
 
-.. _ejabberd: http://www.ejabberd.im
-.. _Speeqe: https://github.com/thepug/speeqe/wiki
+.. _ejabberd: https://www.ejabberd.im/
+.. _Gajim: https://gajim.org/
+.. _Conversations: https://conversations.im/
 .. _TurnKey Core: https://www.turnkeylinux.org/core
-.. _Gajim: http://www.gajim.org/
-.. _Pidgin: http://www.pidgin.im/

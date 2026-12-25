@@ -1,0 +1,6 @@
+[Unit]
+Description=Give the TurnKey certificate to ejabberd
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/turnkey-ejabberd-cert

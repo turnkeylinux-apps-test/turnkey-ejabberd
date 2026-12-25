@@ -1,61 +1,76 @@
-#!/bin/sh -ex
+#!/bin/bash -ex
 
-## speeqe
-SRC=/usr/local/src
-PATCHES=$SRC/speeqe-patches
-WEBROOT=/var/www/django/speeqeweb
-SCRIPTS=$WEBROOT/webroot/scripts
+DB_NAME=ejabberd
+DB_USER=ejabberd
+DB_PASS=$(mcookie)
+VERSION=26.07
 
-# install punjab (speeqe dep)
-cd $SRC/punjab
-python setup.py install
+SHARE=/usr/local/share/turnkey-ejabberd
+CONF=/etc/ejabberd/ejabberd.yml
 
-# configure and patch speeqeweb
-mkdir -p $(dirname $WEBROOT)
-mv $SRC/speeqe/speeqeweb $WEBROOT
-chown -R root:root $WEBROOT
+export DEBIAN_FRONTEND=noninteractive
+[ -z "$FAB_HTTP_PROXY" ] || export http_proxy="$FAB_HTTP_PROXY"
 
-mkdir -p /etc/speeqe
-mv $PATCHES/settings.py /etc/speeqe/settings.py
-mv $PATCHES/local_settings.js /etc/speeqe/local_settings.js
-mv $PATCHES/botbg.jpg $WEBROOT/webroot/images/default_theme/botbg.jpg
+# install without starting: the package would start with its own configuration
+POLICY=/usr/sbin/policy-rc.d
+[ ! -e $POLICY ] || mv $POLICY $POLICY.tkl
+printf '#!/bin/sh\nexit 101\n' >$POLICY
+chmod +x $POLICY
+apt-get update
+apt-get install -y --no-install-recommends \
+    ejabberd erlang-p1-mysql libjs-bootstrap5 libjs-jquery
+rm $POLICY
+[ ! -e $POLICY.tkl ] || mv $POLICY.tkl $POLICY
+unset http_proxy
+dpkg-query -W -f '${Version}\n' ejabberd | grep "^$VERSION-"
 
-ln -fs /etc/speeqe/settings.py $WEBROOT/settings.py
-ln -s /etc/speeqe/local_settings.js $WEBROOT/webroot/scripts/local_settings.js
+# configuration
+install -o root -g ejabberd -m 640 $SHARE/ejabberd.yml $CONF
+set +x
+sed -i "s|@DB_PASS@|$DB_PASS|" $CONF
+set -x
+for f in /etc/default/ejabberd /etc/ejabberd/ejabberdctl.cfg; do
+    [ -e $f ] || install -o root -g ejabberd -m 640 /usr/share/ejabberd/ejabberdctl.cfg.example $f
+    # fixed node name (the database of Erlang depends on it), local only
+    sed -i \
+        -e 's|^#\?ERLANG_NODE=.*|ERLANG_NODE=ejabberd@localhost|' \
+        -e 's|^#\?INET_DIST_INTERFACE=.*|INET_DIST_INTERFACE=127.0.0.1|' \
+        -e 's|^#\?ERL_EPMD_ADDRESS=.*|ERL_EPMD_ADDRESS=127.0.0.1|' $f
+    grep -qx 'INET_DIST_INTERFACE=127.0.0.1' $f
+done
+install -d -o ejabberd -g ejabberd -m 750 /var/lib/ejabberd/upload
 
-patch $WEBROOT/templates/index.html $PATCHES/index.html.diff
-patch $WEBROOT/webroot/client.html $PATCHES/client.html.diff
-sed -i "s|(r'^admin|#(r^admin|" $WEBROOT/urls.py
+# database: ejabberd creates its tables by itself
+service mysql start
+set +x
+mysql --batch <<EOF
+CREATE DATABASE \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER '$DB_USER'@'localhost' IDENTIFIED BY '$DB_PASS';
+GRANT ALL PRIVILEGES ON \`$DB_NAME\`.* TO '$DB_USER'@'localhost';
+FLUSH PRIVILEGES;
+EOF
+set -x
+turnkey-ejabberd-cert
+install -d -o ejabberd -g ejabberd -m 755 /run/ejabberd
+ejabberdctl start
+ejabberdctl started
+ejabberdctl status
+[ "$(mysql -N -B $DB_NAME -e 'SHOW TABLES' | wc -l)" -gt 30 ]
+[ "$(mysql -N -B $DB_NAME -e 'SELECT COUNT(*) FROM users')" = 0 ]
+ejabberdctl stop
+ejabberdctl stopped
+epmd -kill || true
+service mysql stop
 
-JQUERY=$(basename $SCRIPTS/jquery-*.min.js)
-ln -s $JQUERY $SCRIPTS/$(echo $JQUERY | sed "s|min.||")
+# nothing of this first start stays in the image
+find /var/lib/ejabberd -mindepth 1 -maxdepth 1 ! -name upload -exec rm -rf {} +
+find /var/log/ejabberd -type f -delete
+rm -f /etc/ejabberd/ejabberd.pem
 
-ln -s /usr/share/pyshared/django/contrib/admin/media/ $WEBROOT/webroot/admin_media
+# web
+rm -f /etc/nginx/sites-enabled/default
+ln -s /etc/nginx/sites-available/ejabberd /etc/nginx/sites-enabled/ejabberd
+nginx -t
 
-mkdir -p /var/lib/sqlite
-$WEBROOT/manage.py syncdb --noinput
-chown -R www-data:www-data /var/lib/sqlite
-
-mkdir -p /var/log/speeqe
-chown www-data:www-data /var/log/speeqe
-
-## ejabberd
-XMPP_DOMAIN=example.com
-ADMIN_PASS=turnkey
-
-echo "ERLANG_NODE=ejabberd@localhost" >> /etc/default/ejabberd
-/usr/lib/inithooks/bin/ejabberd.sh $XMPP_DOMAIN $ADMIN_PASS
-
-# apache configuration
-echo Listen 12322 >> /etc/apache2/ports.conf
-a2dissite 000-default
-a2ensite speeqeweb
-a2ensite ejabberd
-
-a2enmod rewrite
-a2enmod proxy
-a2enmod proxy_http
-
-# cleanup
-rm -rf $SRC/*
-
+systemctl enable nginx ejabberd turnkey-ejabberd-cert.path
+apt-get clean

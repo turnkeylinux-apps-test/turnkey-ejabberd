@@ -1,0 +1,239 @@
+# ejabberd configuration of the TurnKey appliance (YAML: mind the indentation).
+# Options: https://docs.ejabberd.im/admin/configuration
+# After a change: ejabberdctl reload_config
+
+# The domain of the addresses (user@domain). To change it run
+# /usr/lib/inithooks/bin/ejabberd.py: accounts belong to their domain and do not
+# move to the new one.
+hosts:
+  - "example.com"
+
+loglevel: info
+
+certfiles:
+  - /etc/ejabberd/ejabberd.pem    # written by turnkey-ejabberd-cert
+
+# database
+default_db: sql
+auth_method: [sql]
+auth_password_format: scram
+sql_schema_multihost: true
+sql_type: mysql
+sql_server: "127.0.0.1"
+sql_database: ejabberd
+sql_username: ejabberd
+sql_password: "@DB_PASS@"
+sql_pool_size: 5
+
+# nginx on this machine
+trusted_proxies:
+  - 127.0.0.1
+
+listen:
+  -
+    port: 5222
+    ip: "::"
+    module: ejabberd_c2s
+    max_stanza_size: 262144
+    shaper: c2s_shaper
+    access: c2s
+    starttls_required: true
+  -
+    port: 5223
+    ip: "::"
+    module: ejabberd_c2s
+    max_stanza_size: 262144
+    shaper: c2s_shaper
+    access: c2s
+    tls: true
+  # other XMPP servers. For an internal chat remove this block, or keep port
+  # 5269 closed on the router
+  -
+    port: 5269
+    ip: "::"
+    module: ejabberd_s2s_in
+    max_stanza_size: 524288
+    shaper: s2s_shaper
+  # administration: do not open this port to the Internet
+  -
+    port: 5443
+    ip: "::"
+    module: ejabberd_http
+    tls: true
+    request_handlers:
+      /admin: ejabberd_web_admin
+  # reached through nginx on port 443
+  -
+    port: 5280
+    ip: "127.0.0.1"
+    module: ejabberd_http
+    request_handlers:
+      /upload: mod_http_upload
+      /invites: mod_invites
+      /bosh: mod_bosh
+      /ws: ejabberd_http_ws
+      /.well-known/host-meta: mod_host_meta
+      /.well-known/host-meta.json: mod_host_meta
+  # audio and video calls. For calls from outside set the public address below
+  # and open UDP 3478 and 50000-50100 on the router and on the firewall
+  -
+    port: 3478
+    ip: "::"
+    transport: udp
+    module: ejabberd_stun
+    use_turn: true
+    turn_min_port: 50000
+    turn_max_port: 50100
+    # turn_ipv4_address: "203.0.113.3"
+  -
+    port: 3478
+    ip: "::"
+    transport: tcp
+    module: ejabberd_stun
+
+s2s_use_starttls: required
+
+acl:
+  admin:
+    user:
+      - "admin@example.com"
+  local:
+    user_regexp: ""
+  loopback:
+    ip:
+      - 127.0.0.0/8
+      - ::1/128
+
+access_rules:
+  local:
+    allow: local
+  c2s:
+    deny: blocked
+    allow: all
+  announce:
+    allow: admin
+  configure:
+    allow: admin
+  muc_create:
+    allow: local
+  pubsub_createnode:
+    allow: local
+  # who can invite new users: "admin", or "local" for everybody
+  invite:
+    allow: admin
+
+api_permissions:
+  "console commands":
+    from: ejabberd_ctl
+    who: all
+    what: "*"
+  "webadmin commands":
+    from: ejabberd_web_admin
+    who: admin
+    what: "*"
+  "adhoc commands":
+    from: mod_adhoc_api
+    who: admin
+    what: "*"
+
+shaper:
+  normal:
+    rate: 3000
+    burst_size: 20000
+  fast: 100000
+
+shaper_rules:
+  max_user_sessions: 10
+  max_user_offline_messages:
+    5000: admin
+    1000: all
+  c2s_shaper:
+    none: admin
+    normal: all
+  s2s_shaper: fast
+
+modules:
+  mod_adhoc: {}
+  mod_adhoc_api: {}
+  mod_admin_extra: {}
+  mod_announce:
+    access: announce
+  mod_avatar: {}
+  mod_blocking: {}
+  mod_bosh: {}
+  mod_caps: {}
+  mod_carboncopy: {}
+  mod_client_state: {}
+  mod_configure: {}
+  mod_disco: {}
+  mod_fail2ban: {}
+  mod_host_meta:
+    bosh_service_url: "https://@HOST@/bosh"
+    websocket_url: "wss://@HOST@/ws"
+  mod_http_upload:
+    put_url: "https://@HOST@/upload"
+    docroot: /var/lib/ejabberd/upload
+    max_size: 104857600    # 100 MB, as in the nginx configuration
+    file_mode: "0640"
+    dir_mode: "0750"
+    custom_headers:
+      "Access-Control-Allow-Origin": "https://@HOST@"
+      "Access-Control-Allow-Methods": "GET,HEAD,PUT,OPTIONS"
+      "Access-Control-Allow-Headers": "Content-Type"
+  # delete the uploaded files after some days (nothing is deleted by default)
+  # mod_http_upload_quota:
+  #   max_days: 365
+  mod_invites:
+    access_create_account: invite
+    landing_page: "https://{{ host }}/invites/{{ invite.token }}"
+    webchat_url: none
+  mod_last: {}
+  # message history, on the server. Old messages stay until you delete them:
+  #   ejabberdctl delete_old_mam_messages all 365
+  mod_mam:
+    assume_mam_usage: true
+    default: always
+  mod_muc:
+    access:
+      - allow
+    access_admin:
+      - allow: admin
+    access_create: muc_create
+    access_persistent: muc_create
+    access_mam:
+      - allow
+    default_room_options:
+      mam: true
+  mod_muc_admin: {}
+  mod_offline:
+    access_max_user_messages: max_user_offline_messages
+  mod_ping: {}
+  mod_privacy: {}
+  mod_private: {}
+  mod_pubsub:
+    access_createnode: pubsub_createnode
+    plugins:
+      - flat
+      - pep
+    force_node_config:
+      # avoid buggy clients to make their bookmarks public
+      storage:bookmarks:
+        access_model: whitelist
+  mod_push: {}
+  mod_push_keepalive: {}
+  # new accounts only from the administrator or with an invitation
+  mod_register:
+    allow_modules:
+      - mod_invites
+  mod_roster:
+    versioning: true
+  mod_s2s_bidi: {}
+  mod_s2s_dialback: {}
+  mod_shared_roster: {}
+  mod_stream_mgmt:
+    resend_on_timeout: if_offline
+  mod_stun_disco: {}
+  mod_vcard: {}
+  mod_vcard_xupdate: {}
+  mod_version:
+    show_os: false
