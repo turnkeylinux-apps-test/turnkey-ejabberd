@@ -16,10 +16,10 @@ cleanup() {
 trap cleanup EXIT
 
 # services and versions
-systemctl --quiet is-active ejabberd.service mariadb.service nginx.service \
-    turnkey-ejabberd-cert.path
-systemctl --quiet is-enabled ejabberd.service nginx.service \
-    turnkey-ejabberd-cert.path
+for unit in ejabberd.service mariadb.service nginx.service turnkey-ejabberd-cert.path; do
+    systemctl --quiet is-active $unit || fail "$unit not running"
+    systemctl --quiet is-enabled $unit || fail "$unit not enabled"
+done
 version=$(dpkg-query -W -f '${Version}' ejabberd)
 [[ $version == 26.07-* ]] || fail "unexpected version $version"
 ejabberdctl status | grep -q 'is running' || fail "ejabberd does not answer"
@@ -28,12 +28,15 @@ ejabberdctl status | grep -q 'is running' || fail "ejabberd does not answer"
 ejabberdctl check_password admin "$domain" "$password" || fail "admin password refused"
 ! ejabberdctl check_password admin "$domain" turnkey || fail "default password accepted"
 [ "$(ejabberdctl registered_users "$domain")" = admin ] || fail "unexpected accounts"
-[ "$(stat -c '%U %G %a' $conf)" = 'root ejabberd 640' ] || fail "rights of $conf"
+[ "$(stat -c '%U %G %a' $conf)" = 'ejabberd ejabberd 600' ] || fail "rights of $conf"
 [ "$(stat -c '%U %G %a' /etc/ejabberd/ejabberd.pem)" = 'root ejabberd 640' ] \
     || fail "rights of the certificate"
+[ "$(stat -c '%U %a %s' /var/lib/ejabberd/.erlang.cookie)" = 'ejabberd 400 65' ] || fail "Erlang cookie"
 ! mysql -N -B -e "SHOW GRANTS FOR 'ejabberd'@'localhost'" | grep 'ON \*\.\*' \
     | grep -v 'GRANT USAGE' || fail "database user with global privileges"
-! grep -aE '\[(error|critical)\]' /var/log/ejabberd/ejabberd.log || fail "errors in the log"
+# (the eimp line is written every time ejabberd stops)
+! grep -aE '\[(error|critical)\]' /var/log/ejabberd/ejabberd.log \
+    | grep -v 'External eimp process' || fail "errors in the log"
 
 # the Erlang ports are for this machine only
 while read -r addr; do
@@ -49,6 +52,10 @@ served() { openssl s_client -connect 127.0.0.1:5223 </dev/null 2>/dev/null \
     | openssl x509 -noout -fingerprint -sha256; }
 nginx_cert() { openssl x509 -in /etc/ssl/private/cert.pem -noout -fingerprint -sha256; }
 [ "$(served)" = "$(nginx_cert)" ] || fail "certificate not in use"
+for name in "$domain" "conference.$domain" "upload.$domain"; do
+    openssl x509 -in /etc/ssl/private/cert.pem -noout -checkhost "$name" | grep -q 'does match' \
+        || fail "certificate not for $name"
+done
 cp -a /etc/ssl/private/cert.pem /etc/ssl/private/cert.key "$work/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$domain" \
     -keyout "$work/new.key" -out "$work/new.crt" 2>/dev/null

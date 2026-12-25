@@ -10,6 +10,7 @@ Option:
 import getopt
 import os
 import re
+import socket
 import subprocess
 import sys
 
@@ -18,6 +19,7 @@ from libinithooks.dialog_wrapper import Dialog
 
 DEFAULT_DOMAIN = "example.com"
 CONF = "/etc/ejabberd/ejabberd.yml"
+CERT = "/etc/ssl/private/cert.pem"
 
 
 def usage(s=None):
@@ -31,6 +33,31 @@ def usage(s=None):
 def ctl(*args):
     return subprocess.run(["ejabberdctl", *args], text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def certificate(domain):
+    """New self-signed certificate if the present one is not for the domain.
+
+    ejabberd refuses the clients that ask for its domain without a certificate
+    for it. Certificates of an authority are not touched.
+    """
+    def x509(*args, check=True):
+        return subprocess.run(["openssl", "x509", "-in", CERT, "-noout", *args],
+                              text=True, check=check, capture_output=True).stdout
+
+    subject, issuer = x509("-subject", "-issuer").splitlines()
+    if subject.split("=", 1)[1] != issuer.split("=", 1)[1]:
+        return
+    # (the exit status tells the same only in some versions of openssl)
+    if "does match" in x509("-checkhost", f"conference.{domain}", check=False):
+        return
+    subprocess.run(
+        ["turnkey-make-ssl-cert", "--default", "--force", domain,
+         *(f"{sub}.{domain}" for sub in ("conference", "pubsub", "upload")),
+         socket.gethostname()], check=True)
+    subprocess.run(["turnkey-ejabberd-cert"], check=True)
+    subprocess.run(["systemctl", "try-restart", "nginx.service",
+                    "webmin.service"], check=True)
 
 
 def main():
@@ -83,6 +110,7 @@ def main():
     with open(CONF, "w") as fob:
         fob.write(content)
 
+    certificate(domain)
     subprocess.run(["systemctl", "restart", "ejabberd.service"], check=True)
     subprocess.run(["ejabberdctl", "started"], check=True)
 

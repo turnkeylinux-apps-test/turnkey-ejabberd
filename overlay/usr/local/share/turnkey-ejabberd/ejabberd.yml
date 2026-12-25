@@ -12,6 +12,9 @@ loglevel: info
 
 certfiles:
   - /etc/ejabberd/ejabberd.pem    # written by turnkey-ejabberd-cert
+# certificates come from Confconsole
+acme:
+  auto: false
 
 # database
 default_db: sql

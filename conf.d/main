@@ -25,7 +25,8 @@ unset http_proxy
 dpkg-query -W -f '${Version}\n' ejabberd | grep "^$VERSION-"
 
 # configuration
-install -o root -g ejabberd -m 640 $SHARE/ejabberd.yml $CONF
+# (rights of the Debian package, set again at every boot)
+install -o ejabberd -g ejabberd -m 600 $SHARE/ejabberd.yml $CONF
 set +x
 sed -i "s|@DB_PASS@|$DB_PASS|" $CONF
 set -x
@@ -72,5 +73,9 @@ rm -f /etc/nginx/sites-enabled/default
 ln -s /etc/nginx/sites-available/ejabberd /etc/nginx/sites-enabled/ejabberd
 nginx -t
 
-systemctl enable nginx ejabberd turnkey-ejabberd-cert.path
+# one by one: the systemctl of the build looks at the first name only
+for unit in nginx.service ejabberd.service turnkey-ejabberd-cert.path; do
+    systemctl enable $unit
+done
+test -L /etc/systemd/system/multi-user.target.wants/turnkey-ejabberd-cert.path
 apt-get clean
