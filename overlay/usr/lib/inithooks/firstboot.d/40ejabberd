@@ -1,8 +1,7 @@
 #!/bin/bash -e
-# set ejabberd domain and password
+# set ejabberd domain and admin password
 
 . /etc/default/inithooks
 
-[ -e $INITHOOKS_CONF ] && . $INITHOOKS_CONF
-$INITHOOKS_PATH/bin/ejabberd.py --domain="$APP_DOMAIN" --pass="$APP_PASS"
-
+[ -e "$INITHOOKS_CONF" ] && . "$INITHOOKS_CONF"
+APP_PASS="$APP_PASS" "$INITHOOKS_PATH/bin/ejabberd.py" --domain="$APP_DOMAIN"

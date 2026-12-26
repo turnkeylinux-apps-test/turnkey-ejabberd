@@ -1,18 +1,8 @@
 #include <turnkey/base>
+#include <turnkey/mysql>
 
-ejabberd
+default-mysql-server
+webmin-mysql
+nginx
 
-apache2
-apache2-mpm-worker
-libapache2-mod-python
-webmin-apache
-
-python-pysqlite2
-
-python-django
-libjs-jquery
-
-python-twisted          /* speeqe dependency */
-python-imaging          /* speeqe recommends */
-
-patch
+/* ejabberd itself comes from trixie-backports: see conf.d/main */

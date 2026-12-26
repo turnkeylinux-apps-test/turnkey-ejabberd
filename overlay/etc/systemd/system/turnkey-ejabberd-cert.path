@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch the TurnKey certificate for ejabberd
+
+[Path]
+PathChanged=/etc/ssl/private/cert.pem
+
+[Install]
+WantedBy=multi-user.target
